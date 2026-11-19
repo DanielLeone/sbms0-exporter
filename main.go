@@ -16,6 +16,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 	"unicode/utf16"
 )
 
@@ -198,7 +199,6 @@ type SBMSData struct {
 
 func dcmp(offset, count int, runes []uint16) float64 {
 	var sum float64 = 0
-	var l = ""
 	for z := 0; z < count; z++ {
 		i := offset + count - 1 - z
 		r := runes[i]
@@ -206,9 +206,7 @@ func dcmp(offset, count int, runes []uint16) float64 {
 		n2 := math.Pow(91, float64(z))
 		v := float64(n1) * n2
 		sum = sum + v
-		l += fmt.Sprintf("rune %d is %d is %s is %f; ", i, r, string(utf16.Decode([]uint16{r})), v)
 	}
-	log.Printf("offset=%d count=%d sum=%f debug=%s\n", offset, count, sum, l)
 	return sum
 }
 
@@ -457,11 +455,6 @@ func extractIntArrayLiteral(value string) ([]int64, error) {
 		out = append(out, parseInt)
 	}
 
-	log.Printf("priority=%s", value)
-	log.Printf("escaped=%s", escaped)
-	log.Printf("split=%#+v", split)
-	log.Printf("out=%#+v", out)
-
 	return out, nil
 }
 
@@ -471,14 +464,7 @@ func extractStrLiteral(value string) []uint16 {
 	escape1 := strings.ReplaceAll(stripped, "\\\\", "\\")
 	// replace backslash followed by a double quote with just a double quote
 	escape2 := strings.ReplaceAll(escape1, "\\\"", "\"")
-	runes := utf16.Encode([]rune(escape2))
-
-	log.Printf("priority=%s", value)
-	log.Printf("stripped=%s", stripped)
-	log.Printf("escaped=%s", escape2)
-	log.Printf("runes=%v", runes)
-
-	return runes
+	return utf16.Encode([]rune(escape2))
 }
 
 type SBMS0Collector struct {
@@ -496,27 +482,58 @@ func (cc SBMS0SystemCollector) Describe(ch chan<- *prometheus.Desc) {
 	prometheus.DescribeByCollect(cc, ch)
 }
 
+// httpClient has a timeout so an unresponsive SBMS can't hang scrapes.
+var httpClient = &http.Client{Timeout: 5 * time.Second}
+
+// fetch GETs url and returns the body. Errors are returned (not fatal) so a
+// flaky or powered-off SBMS just shows up as sbms_up=0 instead of killing
+// the exporter.
+func fetch(url string) ([]byte, error) {
+	resp, err := httpClient.Get(url)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("GET %s: unexpected status %s", url, resp.Status)
+	}
+	return io.ReadAll(resp.Body)
+}
+
+// safeDecode turns a decode panic (e.g. a truncated response indexing past
+// the end) into an error so one bad read doesn't fail the whole scrape.
+func safeDecode(b []byte) (out *SBMSData, err error) {
+	defer func() {
+		if r := recover(); r != nil {
+			err = fmt.Errorf("decode failed: %v", r)
+		}
+	}()
+	return decodeResponse(b), nil
+}
+
+var upDesc = prometheus.NewDesc("sbms_up", "1 if the last scrape of the SBMS succeeded", nil, nil)
+
 // Collect collects the rawData endpoint directly from the SBMS0 device
 //
 // Note that Collect could be called concurrently, so we depend on
 // the /rawData endpoint to be concurrency-safe.
 func (cc SBMS0Collector) Collect(ch chan<- prometheus.Metric) {
 	reqsCount.Inc()
-	resp, err := http.Get(cc.url)
-	if err != nil {
-		log.Fatalln(err)
-	}
-	b, err := io.ReadAll(resp.Body)
-	if err != nil {
-		log.Fatalln(err)
-	}
-	respBytes.Add(float64(len(b)))
-
-	log.Printf("resp is\n%s\n", string(b))
-	response := decodeResponse(b)
-
-	ch <- respBytes
 	ch <- reqsCount
+
+	b, err := fetch(cc.url)
+	var response *SBMSData
+	if err == nil {
+		response, err = safeDecode(b)
+	}
+	if err != nil {
+		log.Printf("scrape failed: %v", err)
+		ch <- prometheus.MustNewConstMetric(upDesc, prometheus.GaugeValue, 0)
+		return
+	}
+	ch <- prometheus.MustNewConstMetric(upDesc, prometheus.GaugeValue, 1)
+	respBytes.Add(float64(len(b)))
+	ch <- respBytes
 
 	setAndExport(ch, Cell1Voltage, float64(response.cells[0].mV))
 	setAndExport(ch, Cell2Voltage, float64(response.cells[1].mV))
@@ -589,15 +606,11 @@ func (cc SBMS0Collector) Collect(ch chan<- prometheus.Metric) {
 }
 
 func (cc SBMS0SystemCollector) Collect(ch chan<- prometheus.Metric) {
-	resp, err := http.Get(cc.url)
+	b, err := fetch(cc.url)
 	if err != nil {
-		log.Fatalln(err)
+		log.Printf("system scrape failed: %v", err)
+		return
 	}
-	b, err := io.ReadAll(resp.Body)
-	if err != nil {
-		log.Fatalln(err)
-	}
-	log.Printf("debug resp is\n%s\n", string(b))
 	data := decodeDebugResponse(b)
 
 	// reset all the labels from last time
