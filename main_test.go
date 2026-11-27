@@ -61,7 +61,8 @@ func TestGetURLWorksWithHostnameAndPath(t *testing.T) {
 
 func TestRawData6(t *testing.T) {
 	content := readFileContent(t, "./__source__/rawData6")
-	out := decodeResponse(content)
+	out, err := decodeResponse(content)
+	assert.NoError(t, err)
 	log.Printf("%+#v", out)
 	assert.Equal(t, &SBMSData{ts: "2024-02-20T13:32:56",
 		soc:            69,
@@ -126,7 +127,8 @@ func TestRawData6(t *testing.T) {
 
 func TestRawData7(t *testing.T) {
 	content := readFileContent(t, "./__source__/rawData7")
-	out := decodeResponse(content)
+	out, err := decodeResponse(content)
+	assert.NoError(t, err)
 	log.Printf("%+#v", out)
 	assert.Equal(t, &SBMSData{
 		ts:             "2024-03-03T07:44:24",
@@ -192,7 +194,8 @@ func TestRawData7(t *testing.T) {
 
 func TestRawData8(t *testing.T) {
 	content := readFileContent(t, "./__source__/rawData8")
-	out := decodeResponse(content)
+	out, err := decodeResponse(content)
+	assert.NoError(t, err)
 	log.Printf("%+#v", out)
 	assert.Equal(t, &SBMSData{
 		ts:             "2024-03-03T06:44:24",
@@ -259,7 +262,8 @@ func TestRawData8(t *testing.T) {
 
 func TestRawData9(t *testing.T) {
 	content := readFileContent(t, "./__source__/rawData9")
-	out := decodeResponse(content)
+	out, err := decodeResponse(content)
+	assert.NoError(t, err)
 	log.Printf("%+#v", out)
 	assert.Equal(t, &SBMSData{ts: "2024-07-10T13:42:12",
 		soc:            41,
@@ -325,7 +329,8 @@ func TestRawData9(t *testing.T) {
 
 func TestRawData10(t *testing.T) {
 	content := readFileContent(t, "./__source__/rawData10")
-	out := decodeResponse(content)
+	out, err := decodeResponse(content)
+	assert.NoError(t, err)
 	log.Printf("%+#v", out)
 
 	// 2024/08/18 08:56:44 offset=24 count=2 sum=1360.000000 debug=rune 25 is 121 is y is 86.000000; rune 24 is 49 is 1 is 1274.000000;
@@ -392,7 +397,8 @@ func TestRawData10(t *testing.T) {
 
 func TestRawData11(t *testing.T) {
 	content := readFileContent(t, "./__source__/rawData11")
-	out := decodeResponse(content)
+	out, err := decodeResponse(content)
+	assert.NoError(t, err)
 	log.Printf("%+#v", out)
 
 	// 2024/08/18 08:57:21 offset=24 count=2 sum=150.000000 debug=rune 25 is 94 is ^ is 59.000000; rune 24 is 36 is $ is 91.000000;

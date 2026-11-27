@@ -257,11 +257,11 @@ func decodeDebugResponse(b []byte) []SystemTaskInfo {
 	return tasks
 }
 
-func decodeResponse(b []byte) *SBMSData {
+func decodeResponse(b []byte) (*SBMSData, error) {
 	output := new(SBMSData)
 	data, err := parseRawData(b)
 	if err != nil {
-		return nil
+		return nil, fmt.Errorf("parse rawData: %w", err)
 	}
 
 	sbms := data.sbms
@@ -386,7 +386,7 @@ func decodeResponse(b []byte) *SBMSData {
 	output.capacity = dcmp(8, 3, xsbms)
 	output.status = dcmp(56, 3, sbms)
 
-	return output
+	return output, nil
 }
 
 type SBMSRawData struct {
@@ -508,7 +508,7 @@ func safeDecode(b []byte) (out *SBMSData, err error) {
 			err = fmt.Errorf("decode failed: %v", r)
 		}
 	}()
-	return decodeResponse(b), nil
+	return decodeResponse(b)
 }
 
 var upDesc = prometheus.NewDesc("sbms_up", "1 if the last scrape of the SBMS succeeded", nil, nil)
